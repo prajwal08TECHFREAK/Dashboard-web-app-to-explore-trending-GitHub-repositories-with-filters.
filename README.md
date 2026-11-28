@@ -6,6 +6,8 @@ A dark-themed dashboard for exploring trending GitHub repositories — browse 28
 
 Built on the public GitHub REST API. No account, no API key, no sign-up.
 
+> **Just want to use it?** Open **`reporeach.html`** — a single self-contained file with the entire app inlined. Double-click it, no install, no server, no build step. It runs fully offline against a bundled snapshot of 693 repositories.
+
 ---
 
 ## Why RepoReach
@@ -88,6 +90,24 @@ npm run server        # API on :8080
 npm run dev           # UI on :5173, proxies /api → :8080
 ```
 
+### No install: the standalone file
+
+`reporeach.html` in the project root is a **single self-contained build** — all JavaScript and CSS inlined into one 1.1 MB file. Open it directly in any browser:
+
+```bash
+open reporeach.html          # macOS
+start reporeach.html         # Windows
+xdg-open reporeach.html      # Linux
+```
+
+It works with **no network at all**, using the bundled snapshot. Useful for sharing the app as a single file, embedding it, or demoing without a toolchain.
+
+Regenerate it after code changes:
+
+```bash
+npm run build:standalone     # → dist-standalone/index.html
+```
+
 ---
 
 ## Scripts
@@ -109,6 +129,7 @@ npm run dev           # UI on :5173, proxies /api → :8080
 ```
 reporeach/
 ├── index.html                  Vite entry — title, meta tags, favicon
+├── reporeach.html              Standalone single-file build (open directly, no install)
 ├── src/
 │   ├── App.jsx                 Dashboard state: presets, categories, filters, sorting
 │   ├── components/             UI components
