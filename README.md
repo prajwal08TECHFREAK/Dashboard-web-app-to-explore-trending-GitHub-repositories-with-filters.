@@ -119,7 +119,7 @@ npm run build:standalone     # → dist-standalone/index.html
 | `npm run build` | Production build to `dist/` |
 | `npm start` | Serve `dist/` and `/api` on `:8080` |
 | `npm run prod` | `build` then `start` |
-| `npm run build:pages` | GitHub Pages build (sub-path aware) |
+| `npm run build:pages` | Build into `docs/` for GitHub Pages (sub-path aware) |
 | `npm run build:standalone` | Single self-contained HTML file in `dist-standalone/` |
 
 ---
@@ -129,6 +129,7 @@ npm run build:standalone     # → dist-standalone/index.html
 ```
 reporeach/
 ├── index.html                  Vite entry — title, meta tags, favicon
+├── docs/                       Prebuilt GitHub Pages output (commit this)
 ├── reporeach.html              Standalone single-file build (open directly, no install)
 ├── src/
 │   ├── App.jsx                 Dashboard state: presets, categories, filters, sorting
@@ -194,12 +195,14 @@ Server-side queries are allowlisted — search terms are length-capped and escap
 
 | Platform | Best for | Setup |
 | --- | --- | --- |
-| **GitHub Pages** | Free, simple, static | [GITHUB-PAGES.md](./GITHUB-PAGES.md) — includes a ready Actions workflow |
+| **GitHub Pages** | Free, simple, static | `npm run build:pages` → commit `docs/` → Settings → Pages → **main /docs**. See [GITHUB-PAGES.md](./GITHUB-PAGES.md) |
 | **Render** | Public traffic (recommended) | `render.yaml` blueprint |
 | **Railway / Fly / VPS** | Public traffic | `Dockerfile` included |
 | **Vercel** | Serverless | `vercel.json` + `api/index.js` |
 
 > **Which should I pick?** GitHub Pages is free and effortless, but every visitor burns their own GitHub quota (60/hour). For anything beyond a demo, use Render or Docker — the included proxy caches responses, so a few upstream calls serve everyone.
+
+> ⚠️ **GitHub Pages gotcha:** Pages serves static files only — it cannot compile JSX. If you point Pages at the repository root you will get a **blank white page**, because the browser tries to load `/src/main.jsx`. Always build first (`npm run build:pages`) and set the source folder to **`/docs`**. Details in [GITHUB-PAGES.md](./GITHUB-PAGES.md).
 
 ---
 

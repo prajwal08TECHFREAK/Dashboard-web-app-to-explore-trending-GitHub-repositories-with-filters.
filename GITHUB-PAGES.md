@@ -1,177 +1,145 @@
 # Deploying RepoReach to GitHub Pages
 
-GitHub Pages is free static hosting. It has **no backend**, so the app calls the GitHub API directly from each visitor's browser. That works well, with two limits worth knowing up front:
+GitHub Pages serves **static files only**. It cannot compile JSX, run Vite, or execute `/src/main.jsx`. If you point Pages at the repository root, the browser requests raw `.jsx` source, fails, and you get a **blank white page**.
 
-- **60 GitHub requests/hour per visitor IP** (10 searches/minute)
-- Each visitor can raise their own limit by adding a token in ⚙ Settings
-- If GitHub is unreachable or rate-limited, the app serves its bundled snapshot of 693 repositories — it never goes blank
-
-If you expect real traffic, use the Node proxy instead (see [DEPLOY.md](./DEPLOY.md)) — it caches responses so visitors share one quota.
+This guide covers the one correct setup and the ways it commonly goes wrong.
 
 ---
 
-## Option 1 — Automatic (GitHub Actions) — recommended
-
-The repo ships with `.github/workflows/deploy-pages.yml`, which builds and publishes on every push to `main`.
-
-### Steps
-
-1. **Push the project to GitHub.**
-
-   ```bash
-   git init
-   git add .
-   git commit -m "RepoReach: GitHub repository explorer"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/reporeach.git
-   git push -u origin main
-   ```
-
-2. **Enable Pages.**
-   Repo → **Settings** → **Pages** → under *Build and deployment* set **Source** to **GitHub Actions**.
-
-3. **Wait for the workflow.**
-   The **Actions** tab shows the deploy. When it finishes, your site is live at:
-
-   ```
-   https://<your-username>.github.io/reporeach/
-   ```
-
-That's it. The workflow handles the sub-path automatically by reading the repository name.
-
-### Why the sub-path matters
-
-Project sites are served from `https://<user>.github.io/<repo>/`, not the domain root. If asset URLs point at `/assets/...` they 404 and you get a **blank white page**. The build sets `base` accordingly:
+## Quick answer
 
 ```bash
-npm run build:pages
-# internally: GITHUB_PAGES=true vite build  (base = /reporeach/)
+npm run build:pages     # produces ./docs — prebuilt, sub-path aware
+git add docs && git commit -m "Build Pages output" && git push
 ```
 
-**If your repository has a different name**, either let the workflow set it (it passes `PAGES_BASE` automatically) or override manually:
+Then in your repo: **Settings → Pages → Source: Deploy from a branch → `main` → `/docs`**.
 
-```bash
-PAGES_BASE=/my-repo-name/ npm run build:pages
-```
-
-### Special case: `<username>.github.io` repository
-
-If you name the repo exactly `<your-username>.github.io`, the site is served from the domain root and needs `base = "/"`. Override it:
-
-```bash
-PAGES_BASE=/ npm run build:pages
-```
-
-Or edit the workflow's `env` block:
-
-```yaml
-env:
-  PAGES_BASE: /
-```
+That's it.
 
 ---
 
-## Option 2 — Manual (no Actions)
+## What `npm run build:pages` does
 
-Build locally and push the output to a `gh-pages` branch.
+It runs `scripts/prepare-pages.mjs`, which:
+
+1. Detects your repo name from the git remote and sets the correct sub-path (`/<repo-name>/`)
+2. Builds into `docs/` — hashed JS/CSS bundles, not raw source
+3. Writes `docs/.nojekyll` so Jekyll doesn't strip files beginning with `_`
+4. Writes `docs/404.html` (a copy of the app shell) so deep links work
+5. **Self-checks** the output and fails loudly if `index.html` still points at `/src/main.jsx`
+
+You can override the sub-path: `PAGES_BASE=/my-repo/ npm run build:pages`
+
+---
+
+## Why the blank screen happens
+
+| Cause | Symptom | Fix |
+| --- | --- | --- |
+| **Pages set to repo root** | 404 on `/src/main.jsx`, blank screen | Use `/docs` as the source folder |
+| **Wrong `base`** | 404 on `/assets/*.js`, blank screen | Let `build:pages` detect it, or set `PAGES_BASE` |
+| **Missing `.nojekyll`** | Assets under `_`-prefixed folders 404 | Generated automatically |
+| **Pages source is "GitHub Actions" but workflow publishes nothing** | Deploy succeeds, site blank | Switch to branch deploy, or fix the workflow |
+| **`<user>.github.io` repo** | Blank at domain root | Base must be `/`, not `/repo/` |
+
+The build script detects the `<user>.github.io` case automatically.
+
+---
+
+## Setting it up, step by step
+
+### 1. Build and commit
 
 ```bash
 npm install
-
-# Build with the correct sub-path
-PAGES_BASE=/reporeach/ npm run build
-
-# .nojekyll stops GitHub from ignoring files starting with "_"
-touch dist/.nojekyll
-
-# SPA fallback so deep links work
-cp dist/index.html dist/404.html
-
-# Publish
-npx gh-pages -d dist
+npm run build:pages
+git add docs
+git commit -m "Build GitHub Pages output"
+git push
 ```
 
-Then set **Settings → Pages → Source** to *Deploy from a branch* → branch `gh-pages`, folder `/ (root)`.
+### 2. Point Pages at docs
 
-Install the helper first if needed: `npm i -D gh-pages`
+Repo → **Settings** → **Pages** → *Build and deployment*
+
+- **Source**: *Deploy from a branch*
+- **Branch**: `main`
+- **Folder**: `/docs`
+
+Click **Save**. The site appears at `https://<user>.github.io/<repo>/` within a minute or two.
+
+### 3. Optional — keep docs in sync automatically
+
+`.github/workflows/deploy-pages.yml` is included. On every push to `main` it rebuilds `docs/` and commits it back, so you never run step 1 by hand.
+
+It requires write permission, which the workflow already declares:
+
+```yaml
+permissions:
+  contents: write
+```
 
 ---
 
-## Option 3 — Single file (simplest of all)
+## Alternative — the single file
 
-No build pipeline, no sub-path issues, no Actions:
+If you want zero build pipeline and zero sub-path risk:
 
 ```bash
-npm run build:standalone
-# → dist-standalone/index.html — one self-contained file
+npm run build:standalone       # → dist-standalone/index.html
 ```
 
-Rename it to `index.html`, commit it to the repo root (or a `/docs` folder), and point Pages at that. Everything is inlined, so it works from any path.
+Copy that file to the repo root, rename it `index.html`, and set Pages to **main / (root)**. Everything is inlined, so it works from any path with no asset requests. The trade-off: it's a 1.1 MB file and runs offline against the bundled snapshot rather than live GitHub data.
 
 ---
 
-## Checklist
+## Verifying a deployment
 
-| Check | Why |
-| --- | --- |
-| `base` matches your repo path | Otherwise assets 404 → blank page |
-| `.nojekyll` present | Jekyll strips files/folders beginning with `_` |
-| `404.html` copied from `index.html` | Deep links resolve to the SPA |
-| Pages source set to **GitHub Actions** (or `gh-pages` branch) | Otherwise nothing publishes |
-| Custom domain? | Add a `CNAME` file to `dist/` (the workflow can copy it) |
+Open DevTools → Network, reload, and check:
+
+- `index.html` → **200**
+- `assets/*.js` → **200** (several files)
+- No request for `src/main.jsx`
+- No 404s
+
+If you see `src/main.jsx` being requested, Pages is serving the source root — change the folder to `/docs`.
+
+You can also check the built output locally:
+
+```bash
+npm run build:pages
+npx serve docs          # serve at /, assets still resolve
+```
 
 ---
 
 ## Custom domain
 
-1. Add a `CNAME` file containing your domain:
-
-   ```bash
-   echo "reporeach.example.com" > dist/CNAME
+1. Add a file `docs/CNAME` containing your domain:
    ```
-
-2. In the workflow, add a step after the build:
-
-   ```yaml
-   - name: Add CNAME
-     run: echo "reporeach.example.com" > dist/CNAME
+   reporeach.example.com
    ```
+2. At your DNS provider add a `CNAME` record pointing to `<user>.github.io`
+3. Settings → Pages → enable **Enforce HTTPS**
 
-3. At your DNS provider, point a `CNAME` record at `<your-username>.github.io`.
+With a custom domain the site is served from the root, so build with:
 
-4. Enable **Enforce HTTPS** in Settings → Pages.
-
-With a custom domain the site is at the root, so build with `PAGES_BASE=/`.
-
----
-
-## Troubleshooting
-
-**Blank white page after deploy**
-Usually a `base` mismatch. Open DevTools → Network and look for 404s on `/assets/*`. Fix by rebuilding with the right `PAGES_BASE`.
-
-**Works locally, breaks on Pages**
-Same cause: `npm run dev` always uses `/`, while Pages serves from a sub-path. Always test with `npm run build:pages && npm run preview`.
-
-**"404 — There isn't a GitHub Pages site here"**
-Pages isn't enabled, or the workflow hasn't finished. Check Settings → Pages and the Actions tab.
-
-**Live badge says "Offline snapshot"**
-Expected on Pages when GitHub's rate limit is hit or a corporate network blocks `api.github.com`. The app keeps working with bundled data. Visitors can add a token in ⚙ Settings.
-
-**Rate limited quickly**
-That's the 60/hour anonymous limit. Either add a token per visitor, or deploy with the Node proxy ([DEPLOY.md](./DEPLOY.md)) so requests are cached server-side.
+```bash
+PAGES_BASE=/ npm run build:pages
+```
 
 ---
 
 ## What works on Pages
 
-| Feature | Works? |
+| Feature | Works |
 | --- | --- |
-| Browse, search, filter, sort, categories | Yes |
+| Browse, search, filter, categories | Yes |
 | All charts and analytics | Yes |
 | Bookmarks, notes, tags (localStorage) | Yes |
-| Live data from GitHub | Yes, subject to per-visitor rate limits |
+| Live GitHub data | Yes — per-visitor rate limits (60/hour) |
 | Bundled snapshot fallback | Yes |
 | Server-side caching | No — needs the Node proxy |
-| Shared `GITHUB_TOKEN` | No — each visitor brings their own |
+
+For public traffic, deploy the Node proxy instead — see [DEPLOY.md](./DEPLOY.md). It caches GitHub responses so all visitors share one quota.
