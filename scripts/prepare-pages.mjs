@@ -1,14 +1,19 @@
-// Generates a ready-to-serve GitHub Pages build into ./docs
+// Generates a GitHub Pages build into ./docs
 //
-// GitHub Pages serves static files only — it cannot compile JSX. This script
-// produces a fully built bundle (hashed JS/CSS, correct base path) plus the
-// extras Pages needs: .nojekyll and a 404.html SPA fallback.
+// Two rules drove this design:
 //
-// Usage:
-//   node scripts/prepare-pages.mjs                 # base = /<repo-name>/
-//   PAGES_BASE=/my-repo/ node scripts/prepare-pages.mjs
+//  1. GitHub Pages serves static files only — it cannot compile JSX.
+//  2. Browsers refuse to load external ES modules over file:// (origin "null"),
+//     so a multi-file build physically cannot run when opened by double-click.
 //
-// Then commit ./docs and set Pages → Source = Deploy from a branch → main /docs
+// Therefore docs/ is built as a SINGLE self-contained HTML file: every module
+// and stylesheet is inlined. That makes docs/index.html work:
+//
+//   https://user.github.io/<repo>/        ✓  (GitHub Pages)
+//   file:///…/docs/index.html             ✓  (double-click)
+//   anything/docs/index.html              ✓  (any folder, any depth)
+//
+// No base path, no sub-path bugs, no missing-asset 404s.
 
 import { execSync } from "node:child_process";
 import fs from "node:fs";
@@ -17,60 +22,50 @@ import path from "node:path";
 const ROOT = path.resolve(process.cwd());
 const OUT = path.join(ROOT, "docs");
 
-// Work out the sub-path GitHub will serve from.
-// 1. explicit PAGES_BASE wins
-// 2. otherwise derive from the git remote URL (…/owner/repo.git → /repo/)
-// 3. otherwise fall back to /reporeach/
-function detectRepoName() {
-  try {
-    const url = execSync("git config --get remote.origin.url", { cwd: ROOT, stdio: ["ignore", "pipe", "ignore"] })
-      .toString()
-      .trim();
-    const m = url.match(/\/([^/]+?)(?:\.git)?$/);
-    if (m) return m[1];
-  } catch {
-    /* no git remote — fall through */
-  }
-  return "reporeach";
-}
+console.log("Building GitHub Pages output (single self-contained file)");
 
-const repoName = detectRepoName();
-// A repo named <user>.github.io is served from the domain root.
-const base = process.env.PAGES_BASE || (repoName.endsWith(".github.io") ? "/" : `/${repoName}/`);
-
-console.log(`Building for GitHub Pages`);
-console.log(`  repo:  ${repoName}`);
-console.log(`  base:  ${base}`);
-
-// Build straight into ./docs
-execSync(`npx vite build --base=${base} --outDir=docs --emptyOutDir`, {
+execSync("npx vite build --config vite.standalone.config.js --base=./ --outDir=docs --emptyOutDir", {
   cwd: ROOT,
   stdio: "inherit",
-  env: { ...process.env, GITHUB_PAGES: "true", PAGES_BASE: base },
+  env: { ...process.env, GITHUB_PAGES: "true", PAGES_BASE: "./" },
 });
+
+const indexFile = path.join(OUT, "index.html");
+if (!fs.existsSync(indexFile)) {
+  console.error("\ndocs/index.html was not produced — aborting.");
+  process.exit(1);
+}
 
 // Pages specifics
 fs.writeFileSync(path.join(OUT, ".nojekyll"), "");
 console.log("  wrote docs/.nojekyll");
 
-// SPA fallback: any unknown path returns the app shell
-fs.copyFileSync(path.join(OUT, "index.html"), path.join(OUT, "404.html"));
+fs.copyFileSync(indexFile, path.join(OUT, "404.html"));
 console.log("  wrote docs/404.html");
 
-// Sanity check the output actually references built assets
-const html = fs.readFileSync(path.join(OUT, "index.html"), "utf8");
-const hasBundledScript = /<script[^>]+src="[^"]*\/assets\/[^"]+\.js"/.test(html);
+// ---- Validate ----
+const html = fs.readFileSync(indexFile, "utf8");
+const sizeKB = Math.round(html.length / 1024);
+
+const externalScripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]);
+const externalStyles = [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)].map((m) => m[1]);
 const hasRawJsx = /src="\/src\/main\.jsx"/.test(html);
+const hasInlineBundle = /<script type="module"[^>]*>/.test(html);
+const hasRootDiv = /id="root"/.test(html);
 
 console.log("");
-console.log(`  index.html references a built bundle: ${hasBundledScript ? "YES ✓" : "NO ✗"}`);
-console.log(`  index.html references raw JSX:        ${hasRawJsx ? "YES ✗ (would blank)" : "NO ✓"}`);
+console.log(`  size:                    ${sizeKB} KB`);
+console.log(`  external script files:   ${externalScripts.length === 0 ? "0 ✓ (fully inlined)" : externalScripts.join(", ")}`);
+console.log(`  external stylesheets:    ${externalStyles.length === 0 ? "0 ✓ (fully inlined)" : externalStyles.join(", ")}`);
+console.log(`  inline app bundle:       ${hasInlineBundle ? "YES ✓" : "NO ✗"}`);
+console.log(`  #root mount point:       ${hasRootDiv ? "YES ✓" : "NO ✗"}`);
+console.log(`  raw JSX referenced:      ${hasRawJsx ? "YES ✗" : "NO ✓"}`);
 
-if (!hasBundledScript || hasRawJsx) {
-  console.error("\nBuild output looks wrong — aborting.");
+if (externalScripts.length || externalStyles.length || hasRawJsx || !hasInlineBundle || !hasRootDiv) {
+  console.error("\nOutput is not self-contained — aborting.");
   process.exit(1);
 }
 
-const files = fs.readdirSync(OUT).length;
-console.log(`\nDone. ${files} entries in docs/ — commit it and set:`);
-console.log("  Settings → Pages → Source: Deploy from a branch → main / docs");
+console.log("\nDone. Fully self-contained:");
+console.log("  • Commit docs/, then Settings → Pages → Deploy from a branch → main /docs");
+console.log("  • docs/index.html also opens directly by double-click (no server needed)");
