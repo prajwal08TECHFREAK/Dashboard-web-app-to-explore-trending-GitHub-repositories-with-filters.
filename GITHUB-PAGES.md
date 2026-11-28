@@ -1,130 +1,108 @@
 # Deploying RepoReach to GitHub Pages
 
-RepoReach builds to a **single self-contained HTML file**. There are no asset paths to get wrong, no sub-path configuration, and nothing that can 404 — which is what caused the earlier blank screen.
+**`index.html` in the repository root is already the finished app.** It is a single self-contained file with all JavaScript and CSS inlined — no build step, no asset paths, no configuration.
 
 ---
 
-## Quick answer
+## The 10-second version
+
+1. Push the repo to GitHub.
+2. **Settings → Pages → Source: Deploy from a branch → `main` → `/ (root)`**
+3. Save.
+
+Live at `https://<user>.github.io/<repo>/`.
+
+That's genuinely it. No build workflow, no `docs/` folder, no sub-path to configure.
+
+---
+
+## Why it works from any path
+
+Normal Vite builds emit separate files:
+
+```html
+<script src="/assets/index-abc123.js"></script>
+```
+
+On a project site that must become `/my-repo/assets/index-abc123.js`. Getting it wrong → 404 → **blank white screen**. This is the single most common cause of a blank GitHub Pages deploy.
+
+RepoReach avoids the problem entirely by inlining everything:
+
+```html
+<script type="module">/* entire app + all CSS in here */</script>
+```
+
+There is no path to get wrong, so it works from:
+
+- `https://<user>.github.io/<repo>/` — any repo name, any depth
+- a custom domain root
+- a subfolder
+- **your local filesystem** — just double-click the file
+
+This matters more than it sounds: browsers refuse to load external ES modules over `file://` (they treat it as origin `null`). A multi-file build therefore *cannot* be tested by double-clicking. A single-file build can — so if it opens locally, it will work deployed.
+
+---
+
+## What's in the box
+
+| File | Purpose |
+| --- | --- |
+| `index.html` | **The deployed app.** 1.1 MB, fully self-contained |
+| `reporeach.html` | Identical copy, convenient for sharing/embedding |
+| `app.html` | Vite **dev** entry (loads `/src/main.jsx`). Not a website — never deploy this |
+| `docs/index.html` | Identical copy, for anyone who prefers `main /docs` as the source |
+| `scripts/prepare-pages.mjs` | Regenerates all of the above from `src/` |
+
+`docs/` exists purely as an alternative source folder. You do **not** need it if you use `main / (root)`.
+
+---
+
+## You do not need a GitHub Actions workflow
+
+The old advice was to build in Actions and deploy the artifact. That adds failure modes: wrong artifact path, Pages set to the wrong source, permissions, sub-path base.
+
+Here the built file is committed. Pages serves it statically. Nothing to misconfigure.
+
+`.github/workflows/deploy-pages.yml` still exists, but it only **rebuilds** `index.html` when you change `src/` — it isn't needed for deploying. If you'd rather build locally:
 
 ```bash
-npm run build:pages          # writes docs/index.html (all JS + CSS inlined)
-git add docs && git commit -m "Build Pages output" && git push
-```
-
-Then: **Settings → Pages → Source: Deploy from a branch → `main` → `/docs`** → Save.
-
-Live at `https://<user>.github.io/<repo>/` in a minute or two.
-
----
-
-## Why it was blank before
-
-Three separate traps, all avoided now:
-
-| Trap | What happened | Fix |
-| --- | --- | --- |
-| **Pages served the repo root** | Browser requested `/src/main.jsx`. That is raw JSX — browsers cannot execute it, so React never mounted and `<div id="root">` stayed empty → **white screen** | Build output goes to `docs/`, which Pages serves instead |
-| **External ES modules over `file://`** | Browsers block module scripts from `origin "null"`, so a multi-file build could never run by double-clicking | Everything is inlined into one file |
-| **Wrong `base` / sub-path** | Assets requested from `/assets/…` while the site lived at `/repo/` → 404 → white screen | No external assets at all, so no path to get wrong |
-
-The old `index.html` in the repo root is the **Vite dev entry**. It is not a website — it only works when a Vite dev server compiles `/src/main.jsx` on the fly. Pointing Pages at it can never work.
-
----
-
-## What `npm run build:pages` does
-
-Runs `scripts/prepare-pages.mjs`, which:
-
-1. Builds with `vite-plugin-singlefile` — every module and stylesheet inlined
-2. Writes the result to `docs/index.html` (~1.1 MB)
-3. Writes `docs/.nojekyll` so GitHub doesn't strip underscore-prefixed paths
-4. Writes `docs/404.html` (same file) so deep links and refreshes work
-5. **Validates its own output** and aborts if any external script, stylesheet, or raw JSX reference survives
-
-Example output:
-
-```
-  size:                    1091 KB
-  external script files:   0 ✓ (fully inlined)
-  external stylesheets:    0 ✓ (fully inlined)
-  inline app bundle:       YES ✓
-  raw JSX referenced:      NO ✓
-```
-
----
-
-## Step by step
-
-### 1. Build and commit
-
-```bash
-npm install
-npm run build:pages
-git add docs
-git commit -m "Build GitHub Pages output"
+npm run build:pages     # regenerates index.html, reporeach.html and docs/
+git add index.html reporeach.html docs
+git commit -m "Rebuild app"
 git push
 ```
 
-`docs/` must be committed — it is not in `.gitignore`.
+---
 
-### 2. Enable Pages
+## Verify before you push
 
-Repo → **Settings** → **Pages** → *Build and deployment*
+Double-click `index.html`. If the dashboard loads, the deployment will load.
 
-- **Source**: *Deploy from a branch*
-- **Branch**: `main`
-- **Folder**: `/docs`
+What you should see: dark background, "RepoReach" in the header, 28 category buttons, repository cards, four charts.
 
-**Save.** Do not choose "GitHub Actions" unless you intend to use the included workflow.
-
-### 3. Keep it fresh (optional)
-
-`.github/workflows/deploy-pages.yml` rebuilds and commits `docs/` on every push to `main`. It only needs `contents: write`.
+If you instead see **"This is the unbuilt source template"** — that means you opened `app.html` (the dev entry), not `index.html`.
 
 ---
 
-## Alternative — skip Pages entirely
+## Troubleshooting
 
-`reporeach.html` in the repo root is **the same self-contained file**. Anyone can:
-
-- download it and double-click it — no server, no install
-- host it anywhere — Netlify drop, a USB stick, email attachment
-
-It even works with **no internet connection**, falling back to the bundled snapshot of 693 repositories.
-
----
-
-## Verifying a deployment
-
-Open the site, then DevTools → Network → reload:
-
-- One request for the HTML document and nothing else under `assets/`
-- **No** request for `src/main.jsx`
-- No 404s
-
-If you see `src/main.jsx` requested, Pages is serving the repo root — change the folder to `/docs`.
-
-Test locally without any server:
-
-```bash
-npm run build:pages
-open docs/index.html        # macOS   (start / xdg-open on Windows/Linux)
-```
-
-If that renders, the deployment will render.
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| "This is the unbuilt source template" | Pages is serving `app.html` or you opened it directly | Set the Pages folder to `/ (root)` so `index.html` is served |
+| Blank white screen | An older footer-only build was deployed | Re-run `npm run build:pages`, commit `index.html`, push |
+| 404 at every path | Pages not enabled, or wrong branch | Settings → Pages → select `main` and `/ (root)` |
+| Page loads but no data | Anonymous GitHub rate limit (60/hour) | Expected; the bundled snapshot of 693 repos is used automatically |
+| Changes don't appear | Browser cache | Hard reload (Ctrl/Cmd + Shift + R) |
 
 ---
 
 ## Custom domain
 
-1. Add `docs/CNAME` containing your domain:
-   ```
-   reporeach.example.com
-   ```
-2. Add a `CNAME` DNS record at your provider pointing to `<user>.github.io`
-3. Settings → Pages → enable **Enforce HTTPS**
+1. Add `CNAME` in the repo root containing your domain
+2. DNS: `CNAME` record → `<user>.github.io`
+3. Settings → Pages → **Enforce HTTPS**
 
-No rebuild needed — the file has no absolute URLs, so it works from a custom domain root unchanged.
+No rebuild needed — the file contains no absolute URLs, so it works unchanged at a domain root.
 
 ---
 
@@ -132,11 +110,11 @@ No rebuild needed — the file has no absolute URLs, so it works from a custom d
 
 | Feature | Works |
 | --- | --- |
-| Browse, search, filter, all 28 categories | Yes |
-| Every chart and the fullscreen chart view | Yes |
+| Browse, search, filters, all 28 categories | Yes |
+| Every chart + fullscreen chart view | Yes |
 | Bookmarks, notes, tags (localStorage) | Yes |
-| Live GitHub data | Yes — anonymous limits (60 requests/hour per visitor) |
-| Bundled snapshot fallback | Yes |
-| Shared server-side caching | No — needs the Node proxy |
+| Live GitHub data | Yes — 60 requests/hour per visitor (anonymous) |
+| Bundled snapshot fallback (693 repos) | Yes |
+| Shared server-side cache | No — requires the Node proxy |
 
-For public traffic, deploy the Node proxy instead — see [DEPLOY.md](./DEPLOY.md). It caches GitHub responses so all visitors share one quota.
+For public traffic use the Node proxy instead: see [DEPLOY.md](./DEPLOY.md).

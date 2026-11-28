@@ -6,7 +6,7 @@ A dark-themed dashboard for exploring trending GitHub repositories — browse 28
 
 Built on the public GitHub REST API. No account, no API key, no sign-up.
 
-> **Just want to use it?** Open **`reporeach.html`** — a single self-contained file with the entire app inlined. Double-click it, no install, no server, no build step. It runs fully offline against a bundled snapshot of 693 repositories.
+> **Just want to use it?** Open **`index.html`** in the repo root — a single self-contained file with the entire app inlined. Double-click it and it runs, no install, no server, no build step. It works offline against a bundled snapshot of 693 repositories.
 
 ---
 
@@ -90,22 +90,30 @@ npm run server        # API on :8080
 npm run dev           # UI on :5173, proxies /api → :8080
 ```
 
-### No install: the standalone file
+### No install: the prebuilt files
 
-`reporeach.html` in the project root is a **single self-contained build** — all JavaScript and CSS inlined into one 1.1 MB file. Open it directly in any browser:
+These are **single self-contained builds** — all JavaScript and CSS inlined into one 1.1 MB file:
+
+| File | Purpose |
+| --- | --- |
+| `index.html` | The deployed app — this is what GitHub Pages serves |
+| `reporeach.html` | Identical copy, convenient for sharing |
+| `docs/index.html` | Identical copy, for a `main /docs` Pages setup |
+
+Open any of them directly:
 
 ```bash
-open reporeach.html          # macOS
-start reporeach.html         # Windows
-xdg-open reporeach.html      # Linux
+open index.html          # macOS
+start index.html         # Windows
+xdg-open index.html      # Linux
 ```
 
-It works with **no network at all**, using the bundled snapshot. Useful for sharing the app as a single file, embedding it, or demoing without a toolchain.
+No server, no build step, and it runs **fully offline** against the bundled snapshot — which is also why it works on `file://`, where multi-file builds cannot (browsers block external ES modules from origin `null`).
 
-Regenerate it after code changes:
+Regenerate after changing `src/`:
 
 ```bash
-npm run build:standalone     # → dist-standalone/index.html
+npm run build:pages          # rebuilds index.html, reporeach.html and docs/
 ```
 
 ---
@@ -116,10 +124,10 @@ npm run build:standalone     # → dist-standalone/index.html
 | --- | --- |
 | `npm run dev` | Vite dev server on `:5173` |
 | `npm run server` | API proxy + static host on `:8080` |
-| `npm run build` | Production build to `dist/` |
+| `npm run build` | Production build to `dist/` (multi-file, for the Node server) |
 | `npm start` | Serve `dist/` and `/api` on `:8080` |
 | `npm run prod` | `build` then `start` |
-| `npm run build:pages` | Build `docs/index.html` for GitHub Pages (single self-contained file) |
+| `npm run build:pages` | Rebuild `index.html`, `reporeach.html`, `docs/` (single self-contained file) |
 | `npm run build:standalone` | Single self-contained HTML file in `dist-standalone/` |
 
 ---
@@ -128,10 +136,11 @@ npm run build:standalone     # → dist-standalone/index.html
 
 ```
 reporeach/
-├── index.html                  Vite entry — title, meta tags, favicon
-├── docs/                       Prebuilt GitHub Pages output (commit this)
-│   ├── index.html              1.1 MB — entire app inlined
-├── reporeach.html              Standalone single-file build (open directly, no install)
+├── index.html                  ★ The deployed app — self-contained, 1.1 MB (commit this)
+├── reporeach.html              Identical copy for sharing
+├── app.html                    Vite dev entry (loads /src/main.jsx) — do not deploy
+├── docs/index.html             Identical copy, for a main /docs Pages setup
+├── scripts/                    build.mjs (rename) + prepare-pages.mjs (single-file build)
 ├── src/
 │   ├── App.jsx                 Dashboard state: presets, categories, filters, sorting
 │   ├── components/             UI components
@@ -196,14 +205,14 @@ Server-side queries are allowlisted — search terms are length-capped and escap
 
 | Platform | Best for | Setup |
 | --- | --- | --- |
-| **GitHub Pages** | Free, simple, static | `npm run build:pages` → commit `docs/` → Settings → Pages → **main /docs**. See [GITHUB-PAGES.md](./GITHUB-PAGES.md) |
+| **GitHub Pages** | Free, simple, static | Push, then Settings → Pages → **main / (root)**. Works instantly — see [GITHUB-PAGES.md](./GITHUB-PAGES.md) |
 | **Render** | Public traffic (recommended) | `render.yaml` blueprint |
 | **Railway / Fly / VPS** | Public traffic | `Dockerfile` included |
 | **Vercel** | Serverless | `vercel.json` + `api/index.js` |
 
 > **Which should I pick?** GitHub Pages is free and effortless, but every visitor burns their own GitHub quota (60/hour). For anything beyond a demo, use Render or Docker — the included proxy caches responses, so a few upstream calls serve everyone.
 
-> ⚠️ **GitHub Pages:** `index.html` in the repo root is the Vite **dev entry**, not a website — pages served from it will show a blank screen. Always run `npm run build:pages` and set the Pages source folder to **`/docs`**. That build is a single self-contained file, so it also works when opened directly. Details in [GITHUB-PAGES.md](./GITHUB-PAGES.md).
+> ✅ **GitHub Pages:** `index.html` in the repo root is already the finished, self-contained app. Just set **Settings → Pages → Deploy from a branch → `main` → `/ (root)`**. No workflow, no build step, no sub-path config. Details in [GITHUB-PAGES.md](./GITHUB-PAGES.md).
 
 ---
 

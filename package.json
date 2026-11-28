@@ -6,7 +6,7 @@
   "description": "RepoReach \u2014 discover trending open-source GitHub repositories with categories, filters, analytics, bookmarks and notes.",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/build.mjs",
     "preview": "vite preview",
     "client": "vite",
     "server": "node server/index.js",

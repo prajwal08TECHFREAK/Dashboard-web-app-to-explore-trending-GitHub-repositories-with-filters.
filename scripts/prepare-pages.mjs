@@ -66,6 +66,13 @@ if (externalScripts.length || externalStyles.length || hasRawJsx || !hasInlineBu
   process.exit(1);
 }
 
+// Keep the repo-root index.html and reporeach.html in sync — root index.html is
+// what GitHub Pages serves when the source is "main / (root)".
+fs.copyFileSync(indexFile, path.join(ROOT, "index.html"));
+fs.copyFileSync(indexFile, path.join(ROOT, "reporeach.html"));
+console.log("\n  synced index.html + reporeach.html in the repo root");
+
 console.log("\nDone. Fully self-contained:");
-console.log("  • Commit docs/, then Settings → Pages → Deploy from a branch → main /docs");
-console.log("  • docs/index.html also opens directly by double-click (no server needed)");
+console.log("  • Pages source 'main / (root)'  → serves index.html directly  ✓ recommended");
+console.log("  • Pages source 'main /docs'    → serves docs/index.html        ✓ also works");
+console.log("  • Double-click index.html or docs/index.html — works with no server");

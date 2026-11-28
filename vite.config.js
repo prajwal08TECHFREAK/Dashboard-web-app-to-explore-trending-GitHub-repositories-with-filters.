@@ -5,15 +5,28 @@ import react from "@vitejs/plugin-react";
 // In dev, Vite forwards /api/* there so the frontend stays same-origin.
 const API_TARGET = process.env.API_TARGET || "http://localhost:8080";
 
-// GitHub Pages serves project sites from https://<user>.github.io/<repo>/,
-// so asset URLs must be prefixed. `build:pages` sets GITHUB_PAGES=true.
-// Override the sub-path with PAGES_BASE=/my-repo/ if the repo name differs.
-const PAGES_BASE = process.env.PAGES_BASE || "/reporeach/";
-const base = process.env.GITHUB_PAGES ? PAGES_BASE : "/";
+// Dev/preview entry. index.html in the repo root is the BUILT app so that
+// GitHub Pages (which serves a branch folder directly) works with no config.
+// The dev entry therefore lives in app.html.
+const DEV_ENTRY = "app.html";
+
+// In dev, Vite resolves "/" to index.html — but index.html is the prebuilt
+// app. Rewrite the root request to the real dev entry so HMR works.
+const serveDevEntry = {
+  name: "serve-dev-entry",
+  configureServer(server) {
+    server.middlewares.use((req, _res, next) => {
+      if (req.url === "/" || req.url === "/index.html" || req.url.startsWith("/?")) {
+        req.url = "/" + DEV_ENTRY;
+      }
+      next();
+    });
+  },
+};
 
 export default defineConfig({
-  base,
-  plugins: [react()],
+  base: "/",
+  plugins: [react(), serveDevEntry],
   server: {
     host: "0.0.0.0",
     port: 5173,
@@ -41,7 +54,9 @@ export default defineConfig({
     },
   },
   build: {
+    chunkSizeWarningLimit: 700,
     rollupOptions: {
+      input: DEV_ENTRY,
       output: {
         manualChunks: {
           react: ["react", "react-dom"],
@@ -50,6 +65,5 @@ export default defineConfig({
         },
       },
     },
-    chunkSizeWarningLimit: 700,
   },
 });
